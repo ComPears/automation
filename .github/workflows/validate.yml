@@ -8,6 +8,13 @@ concurrency:
   group: automation-ci-${{ github.ref }}
   cancel-in-progress: true
 jobs:
+  security:
+    permissions:
+      contents: read
+      security-events: write
+    uses: ./.github/workflows/codeql.yml
+    with:
+      language: javascript-typescript
   validate:
     runs-on: ubuntu-24.04
     timeout-minutes: 20
