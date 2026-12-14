@@ -16,9 +16,9 @@ jobs:
     steps:
       - name: Validate language
         env:
-          LANGUAGE: ${{ inputs.language }}
+          COMPEARS_CODEQL_LANGUAGE: ${{ inputs.language }}
         run: |
-          case "$LANGUAGE" in javascript-typescript|python) ;; *) echo 'Unsupported CodeQL language' >&2; exit 1 ;; esac
+          case "$COMPEARS_CODEQL_LANGUAGE" in javascript-typescript|python) ;; *) echo 'Unsupported CodeQL language' >&2; exit 1 ;; esac
       - name: Checkout caller revision
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
