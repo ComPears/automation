@@ -1,2 +1,77 @@
-# automation
-Shared CI workflows and dependency update policy for Compears
+# Compears shared automation
+
+Shared CI and one source of dependency policy for the three application repos.
+The user selected GitHub-native Dependabot after validating that the proposed
+Renovate runtime had an archive dependency security/compatibility conflict. No
+Renovate runner, new bot credential, GitHub App, or cross-repo write secret is used.
+
+## Shared checks
+
+- `node-ci.yml`: caller `.nvmrc`, locked install, complete audit, tests and build.
+  Frontend preserves SEO verification and `frontend-dist`; backend preserves real
+  disposable PostgreSQL, the Render memory guard and HTTP security-header checks.
+- `python-ci.yml`: caller's reviewed CA/runtime bootstrap, pip compatibility/audit,
+  buffered unittest discovery and catalog validation. Daily/live scraping stays
+  in wrangling and does not become a deployment side effect.
+- `codeql.yml`: SHA-pinned JavaScript/TypeScript or Python analysis.
+
+Caller workflows pin immutable commits, not `main`. Named local result-gate jobs
+retain meaningful required checks and block deployment on failed/skipped shared
+checks. Only named browser-side EmailJS configuration is passed to the frontend
+build; no Netlify, Render, database or production deployment credentials are shared.
+
+## Dependency updates: configure once
+
+Edit `policy/dependabot.json`, run `npm run render`, and commit the generated
+outputs in the same policy PR. Tests detect drift. After that reviewed PR merges:
+
+```sh
+npm ci --ignore-scripts
+npm run sync:policy                    # read-only comparison with all three repos
+npm run sync:policy -- --open-prs       # explicit opt-in; opens config PRs only
+```
+
+The write command uses the operator's existing authenticated `gh` account. It
+prints that account, checks repository push access, changes only the allowlisted
+`.github/dependabot.yml` files, reuses deterministic existing PRs, and refuses to
+overwrite a conflicting branch. It does not merge, force-push, modify settings,
+store tokens, or deploy. A scheduled read-only workflow reports policy drift.
+
+Dependabot itself runs the package updates automatically; no weekly manual
+consolidation script or shared write token is needed. Routine production and dev
+minor/patch changes share one package PR per repo, with Actions in a separate
+group. Major updates stay separate; the existing deferred MUI major migration is
+preserved. Native security updates/alerts remain enabled, with separate security
+groups; their timing is not restricted to the routine weekly schedule.
+
+This intentionally does not promise one cross-repo PR: each repo has separate
+manifests, lockfiles, runtime pins and deployments. Package and Actions groups
+are kept separate so major updates are not silently mixed into routine batches.
+GitHub reads a local Dependabot config, so policy changes propagate through the
+generated, reviewed config PRs rather than a fictitious inheritance feature.
+
+## Rollout and later shared releases
+
+1. Review/merge this implementation PR first.
+2. Publish `v1.0.0` at the exact implementation commit used by callers.
+3. Review/merge the three application migration PRs. Any wrangling PR stacked
+   on its dependency PR must be retargeted to `main` after that dependency merges.
+4. Verify shared CI, security scans, frontend preview and live scraper checks.
+
+Later, change common checks here, publish a reviewed semantic release tag, and
+Dependabot proposes the new pinned shared-workflow commits in each caller repo.
+This updates the workflow implementation once without silently moving executable
+code across all projects. The repositories keep their own Node/Python versions.
+
+Local validation uses Node from `.nvmrc`:
+
+```sh
+npm ci --ignore-scripts
+npm run check
+npm audit
+```
+
+No application deployment or branch-protection change is part of this rollout.
+To roll back, revert a caller PR or pin a previous shared release; never bypass
+audits or weaken TLS verification. The database and existing server services are
+unaffected.

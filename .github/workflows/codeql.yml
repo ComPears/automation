@@ -1,0 +1,32 @@
+name: Shared CodeQL
+on:
+  workflow_call:
+    inputs:
+      language:
+        required: true
+        type: string
+permissions:
+  contents: read
+  security-events: write
+jobs:
+  analyze:
+    name: Shared CodeQL analysis
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Validate language
+        env:
+          LANGUAGE: ${{ inputs.language }}
+        run: |
+          case "$LANGUAGE" in javascript-typescript|python) ;; *) echo 'Unsupported CodeQL language' >&2; exit 1 ;; esac
+      - name: Checkout caller revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Initialize CodeQL
+        uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+        with:
+          languages: ${{ inputs.language }}
+          build-mode: none
+      - name: Analyze
+        uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6

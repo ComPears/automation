@@ -1,0 +1,18 @@
+{
+  "organization": "ComPears",
+  "schedule": { "interval": "weekly", "day": "monday", "time": "06:00", "timezone": "America/Chicago" },
+  "actionsSchedule": { "interval": "weekly", "day": "monday", "time": "06:30", "timezone": "America/Chicago" },
+  "versionPrLimit": 3,
+  "repositories": {
+    "compear": {
+      "ecosystem": "npm",
+      "ignore": [
+        { "dependency-name": "@mui/material", "update-types": ["version-update:semver-major"] },
+        { "dependency-name": "@mui/icons-material", "update-types": ["version-update:semver-major"] }
+      ]
+    },
+    "compear-backend": { "ecosystem": "npm" },
+    "compears-data-wrangling": { "ecosystem": "pip" },
+    "automation": { "ecosystem": "npm" }
+  }
+}

@@ -1,0 +1,40 @@
+name: Shared scraper CI
+on:
+  workflow_call:
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: Shared scraper regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout caller revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Validate caller workflows
+        run: |
+          lint_dir="$(mktemp -d)"
+          archive="$lint_dir/actionlint.tar.gz"
+          curl --fail --silent --show-error --location --retry 3 --max-time 60 \
+            --proto '=https' --proto-redir '=https' \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz \
+            --output "$archive"
+          printf '%s  %s\n' '8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8' "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$lint_dir" actionlint
+          "$lint_dir/actionlint" -shellcheck= -pyflakes=
+      - name: Use caller's reviewed CA and runtime bootstrap
+        uses: ./.github/actions/setup-secure-runtime
+      - name: Verify patched runtime and dependency compatibility
+        run: |
+          python scripts/verify_secure_runtime.py
+          python -m pip check
+      - name: Audit Python dependencies
+        run: |
+          python -m pip install -r requirements-ci.txt
+          python -m pip_audit
+      - name: Run buffered regression tests
+        run: python -m unittest discover -s tests -t . -v -b
+      - name: Validate committed catalogs
+        run: python scripts/validate_products.py
