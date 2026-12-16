@@ -1,0 +1,83 @@
+name: Shared Node CI
+on:
+  workflow_call:
+    inputs:
+      project:
+        description: frontend or backend; commands cannot be supplied by callers
+        required: true
+        type: string
+    secrets:
+      EMAILJS_SERVICE_ID:
+        required: false
+      EMAILJS_TEMPLATE_ID:
+        required: false
+      EMAILJS_PUBLIC_KEY:
+        required: false
+permissions:
+  contents: read
+jobs:
+  validate:
+    name: Shared test and build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: ${{ inputs.project == 'backend' && 'postgres:17-alpine' || '' }}
+        env:
+          POSTGRES_DB: compears_test
+          POSTGRES_PASSWORD: ci-fixture-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready --health-interval 5s
+          --health-timeout 5s --health-retries 10
+    steps:
+      - name: Validate project profile
+        env:
+          PROJECT: ${{ inputs.project }}
+        run: |
+          case "$PROJECT" in frontend|backend) ;; *) echo 'Unknown project profile' >&2; exit 1 ;; esac
+      - name: Checkout caller revision
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+      - name: Set up caller's patched Node runtime
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - name: Install locked dependencies
+        run: npm ci
+      - name: Frontend regression tests
+        if: inputs.project == 'frontend'
+        run: npm run test:run
+      - name: Backend regression tests with disposable PostgreSQL
+        if: inputs.project == 'backend'
+        env:
+          INSIGHTS_TEST_DATABASE_URL: postgresql://postgres:ci-fixture-only@127.0.0.1:5432/compears_test
+        run: npm test
+      - name: Audit locked dependencies
+        run: npm audit
+      - name: Build frontend and verify SEO
+        if: inputs.project == 'frontend'
+        env:
+          VITE_API_URL: https://compear-backend.onrender.com
+          VITE_SITE_URL: https://www.compears.shop
+          VITE_EMAILJS_SERVICE_ID: ${{ secrets.EMAILJS_SERVICE_ID }}
+          VITE_EMAILJS_TEMPLATE_ID: ${{ secrets.EMAILJS_TEMPLATE_ID }}
+          VITE_EMAILJS_PUBLIC_KEY: ${{ secrets.EMAILJS_PUBLIC_KEY }}
+        run: npm run build
+      - name: Build backend
+        if: inputs.project == 'backend'
+        run: npm run build
+      - name: Enforce Render memory and HTTP security-header budget
+        if: inputs.project == 'backend'
+        run: npm run test:memory
+      - name: Upload verified frontend artifact
+        if: inputs.project == 'frontend'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: frontend-dist
+          path: dist
+          if-no-files-found: error
+          retention-days: 7
