@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Compears readiness check independently of GitHub
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+RandomizedDelaySec=15s
+
+[Install]
+WantedBy=timers.target

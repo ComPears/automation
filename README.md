@@ -47,6 +47,10 @@ groups; their timing is not restricted to the routine weekly schedule.
 This intentionally does not promise one cross-repo PR: each repo has separate
 manifests, lockfiles, runtime pins and deployments. Package and Actions groups
 are kept separate so major updates are not silently mixed into routine batches.
+The read-only drift report also warns on legacy production/development group
+branches among the first 100 open PRs, even if the configuration already matches.
+Check the next updater job after merging; a config change does not rewrite
+existing bot branches.
 GitHub reads a local Dependabot config, so policy changes propagate through the
 generated, reviewed config PRs rather than a fictitious inheritance feature.
 
@@ -75,3 +79,15 @@ No application deployment or branch-protection change is part of this rollout.
 To roll back, revert a caller PR or pin a previous shared release; never bypass
 audits or weaken TLS verification. The database and existing server services are
 unaffected.
+
+### Independent production readiness check
+
+Run `node scripts/uptime.cjs` with Node 24 from a second host. The optional
+systemd timer is independent of Actions scheduling and needs no repository or
+Render credentials. On an approved Linux monitor with Node at /usr/bin/node,
+install the script read-only at /opt/compears-monitor/uptime.cjs and both units
+from ops/ under /etc/systemd/system. Run `systemctl daemon-reload` then
+`systemctl enable --now compears-uptime.timer`. Check with
+`journalctl -u compears-uptime.service`; connect nonzero exits to the host's
+existing alerting. Disable with `systemctl disable --now compears-uptime.timer`.
+No server installation or notifications are performed by CI.

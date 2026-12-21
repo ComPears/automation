@@ -1,0 +1,13 @@
+[Unit]
+Description=Compears public readiness check
+After=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+ExecStart=/usr/bin/node /opt/compears-monitor/uptime.cjs
+TimeoutStartSec=140
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes

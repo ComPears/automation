@@ -14,6 +14,13 @@ function fileAt(repo, branch) {
   const data = api(`repos/ComPears/${repo}/contents/.github/dependabot.yml?ref=${encodeURIComponent(branch)}`);
   return { sha: data.sha, text: Buffer.from(data.content, 'base64').toString('utf8') };
 }
+// The updater may keep using a legacy split even when main contains the
+// generated policy. Check bot identity and branch prefixes, not PR titles.
+function legacyGroups(pulls) {
+  return pulls.filter(pr => pr.user?.login === 'dependabot[bot]' &&
+    /^dependabot\/(npm_and_yarn|pip)\/(production|development)-dependencies-/.test(pr.head?.ref))
+    .map(pr => pr.number).filter(Number.isSafeInteger);
+}
 function main() {
   const args = process.argv.slice(2);
   if (args.some(x => !['--open-prs', '--report-only'].includes(x))) throw new Error('Only --open-prs or --report-only are supported');
@@ -21,6 +28,13 @@ function main() {
   if (write) console.log(`Authenticated GitHub author: ${api('user').login}`);
   let drift = false;
   for (const repo of Object.keys(policy.repositories).filter(x => x !== 'automation')) {
+    if (!write) {
+      const split = legacyGroups(api(`repos/ComPears/${repo}/pulls?state=open&per_page=100`));
+      if (split.length) {
+        console.warn(`::warning::${repo}: legacy split Dependabot groups still open (#${split.join(', #')}). Check the latest updater log before merging.`);
+        drift = true;
+      }
+    }
     const desired = render(repo), live = fileAt(repo, 'main');
     if (live.text === desired) { console.log(`${repo}: current`); continue; }
     drift = true;
@@ -48,4 +62,5 @@ function main() {
   }
   if (drift && !write && !args.includes('--report-only')) process.exitCode = 1;
 }
+module.exports = { legacyGroups };
 if (require.main === module) { try { main(); } catch (error) { console.error(error.message); process.exitCode = 1; } }
