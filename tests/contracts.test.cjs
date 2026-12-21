@@ -28,8 +28,10 @@ test('routine production/dev updates are grouped, with majors excluded', () => {
 });
 test('security groups and the existing deferred MUI migration remain explicit', () => {
   for (const repo of Object.keys(policy.repositories)) for (const entry of configFor(repo).updates) {
-    assert.equal(entry.groups['security-updates']['applies-to'], 'security-updates');
-    assert.deepEqual(entry.groups['security-updates'].patterns, ['*']);
+    const group = entry['package-ecosystem'] === 'github-actions' ? 'security-actions' : 'security-updates';
+    assert.equal(Object.values(entry.groups)[0]['applies-to'], 'version-updates');
+    assert.equal(entry.groups[group]['applies-to'], 'security-updates');
+    assert.deepEqual(entry.groups[group].patterns, ['*']);
     assert.equal(entry['insecure-external-code-execution'], undefined);
   }
   assert.deepEqual(configFor('compear').updates[0].ignore.map(x => x['dependency-name']), ['@mui/material', '@mui/icons-material']);
@@ -75,4 +77,15 @@ test('policy sync is opt-in and contains no merge, force-push or settings mutati
   const w = workflow('check-policy-drift');
   assert.equal(w.permissions.contents, 'read');
   assert.ok(w.jobs.check.steps.some(s => s.run?.includes('--report-only')));
+});
+test('detects the legacy production/dev bot split without trusting user branches', () => {
+  const { legacyGroups } = require('../scripts/sync-policy.cjs');
+  const pr = (number, name, login = 'dependabot[bot]') => ({
+    number, user: { login }, head: { ref: 'dependabot/npm_and_yarn/' + name + '-abc' },
+  });
+  assert.deepEqual(legacyGroups([
+    pr(119, 'production-dependencies'), pr(120, 'development-dependencies'),
+    pr(121, 'production-dependencies', 'someone'), pr(122, 'routine-dependencies'),
+    pr(123, 'security-updates'),
+  ]), [119, 120]);
 });

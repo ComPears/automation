@@ -16,7 +16,7 @@ function configFor(repo) {
         'open-pull-requests-limit': policy.versionPrLimit,
         ...(project.ignore ? { ignore: project.ignore } : {}),
         groups: {
-          'routine-dependencies': { patterns: ['*'], 'update-types': ['minor', 'patch'] },
+          'routine-dependencies': { 'applies-to': 'version-updates', patterns: ['*'], 'update-types': ['minor', 'patch'] },
           'security-updates': { 'applies-to': 'security-updates', patterns: ['*'] },
         },
       },
@@ -24,8 +24,8 @@ function configFor(repo) {
         'package-ecosystem': 'github-actions', directory: '/', schedule: policy.actionsSchedule,
         'open-pull-requests-limit': policy.versionPrLimit,
         groups: {
-          'routine-actions': { patterns: ['*'], 'update-types': ['minor', 'patch'] },
-          'security-updates': { 'applies-to': 'security-updates', patterns: ['*'] },
+          'routine-actions': { 'applies-to': 'version-updates', patterns: ['*'], 'update-types': ['minor', 'patch'] },
+          'security-actions': { 'applies-to': 'security-updates', patterns: ['*'] },
         },
       },
     ],
