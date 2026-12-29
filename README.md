@@ -16,7 +16,9 @@ dependencies and non-package files stay manual. A stale base requests a bot
 rebase, never an admin merge. Missing, skipped or failing required checks block
 the decision; scraper requirements need both non-publishing PLUS and Tesco
 tests. Review requests for changes block automation. The frontend also needs
-the Netlify preview and repository permission for Actions to approve bot PRs.
+the Netlify preview and a human approval of the exact PR revision. A permissionless
+review signal wakes the gate on main, which re-reads reviews and branch state.
+The gate never submits approvals. Leave Actions approval permission disabled.
 
 The privileged workflow never checks out a PR or consumes its artifacts. Only
 the trusted automation revision is loaded. Caller workflow and policy SHA must
