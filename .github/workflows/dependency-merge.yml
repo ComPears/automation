@@ -5,6 +5,10 @@ on:
       policy_sha:
         required: true
         type: string
+      approve_frontend:
+        description: Approve verified Dependabot npm changes in ComPears/compear only
+        type: boolean
+        default: false
     outputs:
       merged_sha:
         value: ${{ jobs.gate.outputs.merged_sha }}
@@ -48,5 +52,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           HEAD_SHA: ${{ github.event.workflow_run.pull_requests[0].head.sha || github.event.workflow_run.head_sha }}
           PR_NUMBER: ${{ github.event.inputs.pull_number }}
+          APPROVE_FRONTEND: ${{ github.repository == 'ComPears/compear' && inputs.approve_frontend }}
           APPLY: ${{ vars.DEPENDENCY_AUTOMERGE == 'true' && (github.event_name == 'workflow_run' || github.event.inputs.apply == 'true') }}
         run: node scripts/merge-dependency.cjs

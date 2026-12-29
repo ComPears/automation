@@ -16,9 +16,20 @@ dependencies and non-package files stay manual. A stale base requests a bot
 rebase, never an admin merge. Missing, skipped or failing required checks block
 the decision; scraper requirements need both non-publishing PLUS and Tesco
 tests. Review requests for changes block automation. The frontend also needs
-the Netlify preview and a human approval of the exact PR revision. A permissionless
-review signal wakes the gate on main, which re-reads reviews and branch state.
-The gate never submits approvals. Leave Actions approval permission disabled.
+the Netlify preview and an approval on the exact PR revision. By default this
+must be a human review. Only the ComPears/compear caller may explicitly set
+`approve_frontend: true` to submit that review with its repository token.
+The organization must permit Actions approvals and the frontend repository
+must enable them. Keep default token permissions read-only. This setting also
+allows other workflows with pull-request write access to approve PRs.
+
+The opt-in never approves the workflow update that enables it. It applies only
+to the validated npm package changes above. Approval denial leaves the PR
+waiting for a human; the permissionless review signal wakes the gate on main.
+The gate re-reads reviews, branch state and CI before merging. A dismissed
+review on that revision stops automated approval. To revert to human review,
+remove the caller input and turn off Actions approvals in the frontend.
+Disabling `DEPENDENCY_AUTOMERGE` also stops approval writes.
 
 The privileged workflow never checks out a PR or consumes its artifacts. Only
 the trusted automation revision is loaded. Caller workflow and policy SHA must

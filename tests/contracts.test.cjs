@@ -50,6 +50,13 @@ test('external actions are immutable; shared workflows cannot deploy or inherit 
     }
   }
 });
+test('automated review is off by default and limited to the opted-in frontend', () => {
+  const w = workflow('dependency-merge');
+  assert.equal(w.on.workflow_call.inputs.approve_frontend.default, false);
+  const env = w.jobs.gate.steps.find(step => step.id === 'decide').env;
+  assert.match(env.APPROVE_FRONTEND, /github.repository == 'ComPears\/compear' && inputs.approve_frontend/);
+  assert.match(env.APPLY, /vars.DEPENDENCY_AUTOMERGE == 'true'/);
+});
 test('Node checks retain caller runtimes, real DB, audit, memory and artifact gates', () => {
   const w = workflow('node-ci'), steps = w.jobs.validate.steps;
   assert.equal(steps.find(s => s.uses?.startsWith('actions/setup-node@')).with['node-version-file'], '.nvmrc');
