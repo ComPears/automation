@@ -1,5 +1,34 @@
 # Compears shared automation
 
+## Guarded dependency merges
+
+Each repo calls `dependency-merge.yml` from its default branch after PR checks,
+or via **Guarded dependency updates** → **Run workflow** on main. Enter a PR
+number; leave **apply** unchecked for a dry run. The repository variable
+`DEPENDENCY_AUTOMERGE=true` is also required for writes. Set it to false in
+one repo to stop new automated merges there. Add the `hold` label to opt out
+one PR. Existing runs must be cancelled separately.
+
+Only a same-repo, single signed Dependabot npm or pip commit is eligible.
+Only forward stable patch/minor versions are supported, including security
+updates. Actions, majors, unsupported ranges, unverified commits, new direct
+dependencies and non-package files stay manual. A stale base requests a bot
+rebase, never an admin merge. Missing, skipped or failing required checks block
+the decision; scraper requirements need both non-publishing PLUS and Tesco
+tests. Review requests for changes block automation. The frontend also needs
+the Netlify preview and repository permission for Actions to approve bot PRs.
+
+The privileged workflow never checks out a PR or consumes its artifacts. Only
+the trusted automation revision is loaded. Caller workflow and policy SHA must
+be updated together. The token is local to the caller; no inherited secrets.
+The SHA-locked squash merge returns a revision only on success. A repository
+token cannot rely on recursive push events: the frontend dispatches its normal
+production build explicitly and the backend verifies Render readiness. The
+scraper uses the new dependency on the next scheduled run. The gate never
+dispatches publication, seed or data refresh jobs, or edits branch protection.
+
+## Shared workflows and policy generation
+
 Shared CI and one source of dependency policy for the three application repos.
 The user selected GitHub-native Dependabot after validating that the proposed
 Renovate runtime had an archive dependency security/compatibility conflict. No

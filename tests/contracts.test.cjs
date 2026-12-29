@@ -13,6 +13,7 @@ test('one policy renders valid configs for only the four allowlisted repositorie
   assert.throws(() => configFor('../other-repo'));
   for (const repo of Object.keys(policy.repositories)) {
     assert.deepEqual(YAML.parse(render(repo)), configFor(repo));
+    assert.deepEqual(YAML.parse(render(repo), { version: '1.1' }), configFor(repo));
     assert.equal(configFor(repo).version, 2);
   }
 });

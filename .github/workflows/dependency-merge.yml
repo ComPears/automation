@@ -1,0 +1,50 @@
+name: Shared dependency gate
+on:
+  workflow_call:
+    inputs:
+      policy_sha:
+        required: true
+        type: string
+    outputs:
+      merged_sha:
+        value: ${{ jobs.gate.outputs.merged_sha }}
+permissions:
+  contents: write
+  pull-requests: write
+  checks: read
+  statuses: read
+jobs:
+  gate:
+    if: >-
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'workflow_dispatch' ||
+      (github.event_name == 'workflow_run' && github.event.workflow_run.event == 'pull_request' &&
+       github.event.workflow_run.head_repository.full_name == github.repository &&
+       github.event.workflow_run.conclusion == 'success' &&
+       startsWith(github.event.workflow_run.head_branch, 'dependabot/')))
+    runs-on: ubuntu-24.04
+    timeout-minutes: 8
+    outputs:
+      merged_sha: ${{ steps.decide.outputs.merged_sha }}
+    steps:
+      - name: Require immutable policy revision
+        env:
+          POLICY_SHA: ${{ inputs.policy_sha }}
+        run: '[[ "$POLICY_SHA" =~ ^[0-9a-f]{40}$ ]]'
+      - name: Read trusted policy only
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          repository: ComPears/automation
+          ref: ${{ inputs.policy_sha }}
+          persist-credentials: false
+          sparse-checkout: |
+            policy
+            scripts
+      - name: Review signed metadata and merge only after successful checks
+        id: decide
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+          PR_NUMBER: ${{ github.event.inputs.pull_number }}
+          APPLY: ${{ vars.DEPENDENCY_AUTOMERGE == 'true' && (github.event_name == 'workflow_run' || github.event.inputs.apply == 'true') }}
+        run: node scripts/merge-dependency.cjs

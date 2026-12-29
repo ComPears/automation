@@ -6,7 +6,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-      time: 06:00
+      time: "06:00"
       timezone: America/Chicago
     open-pull-requests-limit: 3
     ignore:
@@ -33,7 +33,7 @@ updates:
     schedule:
       interval: weekly
       day: monday
-      time: 06:30
+      time: "06:30"
       timezone: America/Chicago
     open-pull-requests-limit: 3
     groups:
