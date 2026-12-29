@@ -50,8 +50,11 @@ async function run(env, call = api, wait = sleep, output = appendFileSync) {
   if (!eligible) return 'Manual review: unsupported or major dependency change';
   console.log('Verified Dependabot version changes for #' + id + ' at ' + sha);
 
-  const reviews = request(path + '/reviews?per_page=100');
-  if (reviews.length >= 100 || reviews.some(r => r.state === 'CHANGES_REQUESTED')) return 'Manual review: review history';
+  const getReviews = () => request(path + '/reviews?per_page=100');
+  const optIn = name === 'compear' && env.APPROVE_FRONTEND === 'true';
+  const veto = reviews => reviews.length >= 100 || reviews.some(r =>
+    r.state === 'CHANGES_REQUESTED' || (optIn && r.state === 'DISMISSED' && r.commit_id === sha));
+  if (veto(getReviews())) return 'Manual review: review history';
   const base = request('git/ref/heads/main').object.sha;
   if (base !== parent) {
     // No push, merge commit or admin override. Let Dependabot sign the fresh head and CI retest it.
@@ -80,17 +83,41 @@ async function run(env, call = api, wait = sleep, output = appendFileSync) {
   if (reason) return 'Not merged: ' + reason;
   if (!apply) return 'Dry run: eligible #' + id + ' at ' + sha;
 
-  const fresh = () => {
+  const fresh = (polling = false) => {
     const current = request(path);
-    if (!trustedPr(repo, current, sha) || current.base.sha !== parent || !current.mergeable ||
+    if (!trustedPr(repo, current, sha) || current.base.sha !== parent || (!current.mergeable && !polling) ||
         request('git/ref/heads/main').object.sha !== parent) throw Error('PR or base changed; re-evaluation required');
     return current;
   };
   if (name === 'compear') {
-    // A review event is only a wake-up signal. Verify a human reviewed this exact
-    // revision, then let GitHub enforce reviewer eligibility and branch rules.
-    const approved = reviews.some(r => r.user?.type === 'User' && r.state === 'APPROVED' && r.commit_id === sha);
-    if (!approved || fresh().mergeable_state === 'blocked') return 'Waiting for required human review of #' + id;
+    const currentApproval = review => review.state === 'APPROVED' && review.commit_id === sha &&
+      (review.user?.type === 'User' || (optIn && review.user?.login === 'github-actions[bot]'));
+    const waiting = 'Waiting for required human review of #' + id;
+    const reviews = getReviews();
+    if (veto(reviews)) return 'Manual review: review history';
+    if (!reviews.some(currentApproval)) {
+      if (!optIn) return waiting;
+      // Only a missing review can be resolved here. Never approve a stale PR,
+      // override a hold, approve a failing run or execute code from the PR.
+      if (fresh().mergeable_state !== 'blocked' || check()) return 'Not merged: review conditions changed';
+      let review;
+      try {
+        review = request(path + '/reviews', 'POST', {
+          event: 'APPROVE', commit_id: sha,
+          body: 'Verified signed Dependabot package update, CI, security checks and Netlify preview at ' + sha + '.',
+        });
+      } catch (error) {
+        if (/HTTP 403|not permitted to approve pull requests/i.test(String(error.stderr))) {
+          return waiting + ' (Actions approval permission denied)';
+        }
+        throw error;
+      }
+      if (!currentApproval(review) || review.user.login !== 'github-actions[bot]') throw Error('Unexpected bot review');
+    }
+    // GitHub recalculates branch protection asynchronously after an approval.
+    for (let i = 0; i < 5 && fresh(true).mergeable_state !== 'clean'; i++) await wait(2000);
+    const latest = getReviews();
+    if (veto(latest) || !latest.some(currentApproval) || fresh().mergeable_state === 'blocked') return waiting;
   }
   if (fresh().mergeable_state !== 'clean' || check()) throw Error('Not clean or checks changed; no bypass allowed');
   const result = request(path + '/merge', 'PUT', { sha, merge_method: 'squash' });

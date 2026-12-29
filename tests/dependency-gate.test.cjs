@@ -60,15 +60,20 @@ test('requires successful named jobs from expected apps and both live scrapes', 
   assert.match(checkGate('compears-data-wrangling',scrape.slice(0,-1),[]),/Tesco/);
 });
 
-test('frontend merges only the human-reviewed SHA and never submits approvals', async () => {
+function frontendRun() {
   const writes = [], outputs = [];
-  let reviews = [], mergeable_state = 'clean';
+  const state = { reviews:[], pull:{...pr}, checks:frontend, statuses };
   const env = { GITHUB_ACTIONS:'true', GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_REF:'refs/heads/main',
     PR_NUMBER:'123', GITHUB_REPOSITORY:repo };
   const mock = (path, method, body) => {
     if (method) {
       writes.push({method,body});
-      return method === 'POST' ? {} : {merged:true,sha};
+      if (method === 'POST') {
+        assert.ok(path.endsWith('pulls/123/reviews'));
+        return state.submit(body);
+      }
+      assert.ok(path.endsWith('pulls/123/merge'));
+      return {merged:true,sha};
     }
     const route = path.split(repo+'/')[1].split('?')[0];
     if (route.startsWith('contents/')) {
@@ -76,28 +81,117 @@ test('frontend merges only the human-reviewed SHA and never submits approvals', 
       const content = (path.includes('lock') ? lock : pkg)(...versions);
       return { encoding:'base64', content:Buffer.from(JSON.stringify(content)).toString('base64') };
     }
-    return { 'pulls/123':{...pr,mergeable_state},'pulls/123/commits':[commit],'pulls/123/reviews':reviews,
+    return { 'pulls/123':state.pull,'pulls/123/commits':[commit],'pulls/123/reviews':state.reviews,
       'pulls/123/files':['package.json','package-lock.json'].map(filename=>({filename,status:'modified'})),
-      'git/ref/heads/main':{object:{sha:base}}, ['commits/'+sha+'/check-runs']:{check_runs:frontend},
-      ['commits/'+sha+'/status']:{statuses} }[route];
+      'git/ref/heads/main':{object:{sha:base}}, ['commits/'+sha+'/check-runs']:{check_runs:state.checks},
+      ['commits/'+sha+'/status']:{statuses:state.statuses} }[route];
   };
+  const execute = () => run(env,mock,async()=>{},(_,value)=>outputs.push(value));
+  return {state,env,mock,execute,writes,outputs};
+}
+
+test('default frontend mode only accepts a human review for the exact revision', async () => {
+  const {state,env,mock,execute,writes,outputs} = frontendRun();
   assert.match(await run(env,mock),/eligible/);
   assert.equal(writes.length,0);
   env.APPLY='true';
   await assert.rejects(run({...env,GITHUB_REF:'refs/heads/other'},mock),/trusted main/);
   const approval = {state:'APPROVED',commit_id:sha,user:{type:'User'}};
   for (const list of [[], [{...approval,commit_id:base}], [{...approval,user:{type:'Bot'}}], [{...approval,state:'DISMISSED'}]]) {
-    reviews = list;
-    assert.match(await run(env,mock),/Waiting for required human review/);
+    state.reviews = list;
+    assert.match(await execute(),/Waiting for required human review/);
   }
-  reviews = [approval,{...approval,state:'CHANGES_REQUESTED'}];
+  state.reviews = [approval,{...approval,state:'CHANGES_REQUESTED'}];
   assert.match(await run(env,mock),/Manual review/);
-  reviews = [approval];
-  mergeable_state = 'blocked';
-  assert.match(await run(env,mock),/Waiting for required human review/);
+  state.reviews = [approval];
+  state.pull.mergeable_state = 'blocked';
+  assert.match(await execute(),/Waiting for required human review/);
   assert.deepEqual(writes,[]);
-  mergeable_state = 'clean';
-  await run(env,mock,async()=>{},(_,value)=>outputs.push(value));
+  state.pull.mergeable_state = 'clean';
+  await execute();
   assert.deepEqual(writes,[{method:'PUT',body:{sha,merge_method:'squash'}}]);
   assert.deepEqual(outputs,['merged_sha='+sha+'\n']);
+});
+
+function optedIn() {
+  const context = frontendRun();
+  const {state,env} = context;
+  Object.assign(env,{APPLY:'true',APPROVE_FRONTEND:'true'});
+  state.pull.mergeable_state = 'blocked';
+  state.submit = body => {
+    assert.equal(body.commit_id,sha);
+    assert.equal(body.event,'APPROVE');
+    const review = {state:'APPROVED',commit_id:sha,user:{type:'Bot',login:'github-actions[bot]'}};
+    state.reviews = [review];
+    state.pull.mergeable_state = 'clean';
+    return review;
+  };
+  return context;
+}
+
+test('opt-in approves only the tested SHA, verifies the review and emits the merged SHA for deployment', async () => {
+  const {execute,writes,outputs} = optedIn();
+  assert.match(await execute(),/Squash merged/);
+  assert.deepEqual(writes.map(x=>[x.method,x.body.commit_id || x.body.sha]),[['POST',sha],['PUT',sha]]);
+  assert.deepEqual(outputs,['merged_sha='+sha+'\n']);
+});
+
+test('no automated review or merge on a dry run, hold, untrusted origin, review veto or incomplete CI', async () => {
+  for (const change of [
+    ({env})=>{env.APPLY='false';},
+    ({state})=>{state.pull.labels=[{name:'hold'}];},
+    ({state})=>{state.pull.head={...pr.head,ref:'dependabot/github_actions/codeql'};},
+    ({state})=>{state.pull.head={...pr.head,repo:null};},
+    ({state})=>{state.reviews=[{state:'CHANGES_REQUESTED'}];},
+    ({state})=>{state.reviews=[{state:'DISMISSED',commit_id:sha}];},
+    ({state})=>{state.statuses=[];},
+    ({state})=>{state.checks=[...frontend,{...ok('additional'),conclusion:'failure'}];},
+    ({state})=>{state.checks=frontend.slice(1);},
+  ]) {
+    const context = optedIn();
+    change(context);
+    await context.execute();
+    assert.deepEqual(context.writes,[]);
+    assert.deepEqual(context.outputs,[]);
+  }
+});
+
+test('when Actions approvals are prohibited a human can still approve; no repeated bot reviews', async () => {
+  const {state,execute,writes,outputs} = optedIn();
+  state.submit = () => { throw Object.assign(Error('forbidden'),{stderr:'gh: Forbidden (HTTP 403)'}); };
+  assert.match(await execute(),/Waiting for required human review.*permission denied/);
+  assert.deepEqual(outputs,[]);
+  state.reviews=[{state:'APPROVED',commit_id:sha,user:{type:'User'}}];
+  state.pull.mergeable_state='clean';
+  await execute();
+  assert.deepEqual(writes.map(w=>w.method),['POST','PUT']);
+});
+
+test('a late veto, branch restriction, hold, changed SHA or failed check prevents releasing an approved PR', async () => {
+  for (const change of [
+    state=>{state.reviews.push({state:'CHANGES_REQUESTED'});},
+    state=>{state.reviews=[];},
+    state=>{state.pull.mergeable_state='blocked';},
+    state=>{state.pull.labels=[{name:'hold'}];},
+    state=>{state.pull.head={...pr.head,sha:base};},
+    state=>{state.statuses=[];},
+  ]) {
+    const {state,execute,writes,outputs} = optedIn();
+    const submit = state.submit;
+    state.submit = body => {
+      const approval = submit(body);
+      change(state);
+      return approval;
+    };
+    await execute().catch(error=>assert.match(error.message,/PR or base changed|Not clean/));
+    assert.deepEqual(writes.map(w=>w.method),['POST']);
+    assert.deepEqual(outputs,[]);
+  }
+});
+
+test('retries reuse an existing Actions approval instead of submitting a second one', async () => {
+  const {state,execute,writes} = optedIn();
+  state.submit({commit_id:sha,event:'APPROVE'});
+  await execute();
+  assert.deepEqual(writes,[{method:'PUT',body:{sha,merge_method:'squash'}}]);
 });
