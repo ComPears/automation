@@ -60,8 +60,9 @@ test('requires successful named jobs from expected apps and both live scrapes', 
   assert.match(checkGate('compears-data-wrangling',scrape.slice(0,-1),[]),/Tesco/);
 });
 
-test('dry runs never write; applying pins both review and merge to the verified SHA', async () => {
+test('frontend merges only the human-reviewed SHA and never submits approvals', async () => {
   const writes = [], outputs = [];
+  let reviews = [], mergeable_state = 'clean';
   const env = { GITHUB_ACTIONS:'true', GITHUB_EVENT_NAME:'workflow_dispatch', GITHUB_REF:'refs/heads/main',
     PR_NUMBER:'123', GITHUB_REPOSITORY:repo };
   const mock = (path, method, body) => {
@@ -75,7 +76,7 @@ test('dry runs never write; applying pins both review and merge to the verified 
       const content = (path.includes('lock') ? lock : pkg)(...versions);
       return { encoding:'base64', content:Buffer.from(JSON.stringify(content)).toString('base64') };
     }
-    return { 'pulls/123':pr,'pulls/123/commits':[commit],'pulls/123/reviews':[],
+    return { 'pulls/123':{...pr,mergeable_state},'pulls/123/commits':[commit],'pulls/123/reviews':reviews,
       'pulls/123/files':['package.json','package-lock.json'].map(filename=>({filename,status:'modified'})),
       'git/ref/heads/main':{object:{sha:base}}, ['commits/'+sha+'/check-runs']:{check_runs:frontend},
       ['commits/'+sha+'/status']:{statuses} }[route];
@@ -84,7 +85,19 @@ test('dry runs never write; applying pins both review and merge to the verified 
   assert.equal(writes.length,0);
   env.APPLY='true';
   await assert.rejects(run({...env,GITHUB_REF:'refs/heads/other'},mock),/trusted main/);
+  const approval = {state:'APPROVED',commit_id:sha,user:{type:'User'}};
+  for (const list of [[], [{...approval,commit_id:base}], [{...approval,user:{type:'Bot'}}], [{...approval,state:'DISMISSED'}]]) {
+    reviews = list;
+    assert.match(await run(env,mock),/Waiting for required human review/);
+  }
+  reviews = [approval,{...approval,state:'CHANGES_REQUESTED'}];
+  assert.match(await run(env,mock),/Manual review/);
+  reviews = [approval];
+  mergeable_state = 'blocked';
+  assert.match(await run(env,mock),/Waiting for required human review/);
+  assert.deepEqual(writes,[]);
+  mergeable_state = 'clean';
   await run(env,mock,async()=>{},(_,value)=>outputs.push(value));
-  assert.deepEqual(writes.map(x=>[x.method,x.body.commit_id || x.body.sha]),[['POST',sha],['PUT',sha]]);
+  assert.deepEqual(writes,[{method:'PUT',body:{sha,merge_method:'squash'}}]);
   assert.deepEqual(outputs,['merged_sha='+sha+'\n']);
 });

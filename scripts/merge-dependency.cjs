@@ -86,10 +86,11 @@ async function run(env, call = api, wait = sleep, output = appendFileSync) {
         request('git/ref/heads/main').object.sha !== parent) throw Error('PR or base changed; re-evaluation required');
     return current;
   };
-  fresh();
-  if (name === 'compear' && !reviews.some(r => r.user?.login === 'github-actions[bot]' && r.state === 'APPROVED' && r.commit_id === sha)) {
-    request(path + '/reviews', 'POST', { event: 'APPROVE', commit_id: sha, body: 'Verified signed dependency-only update, versions, CI, security checks and Netlify preview.' });
-    await wait(4000);
+  if (name === 'compear') {
+    // A review event is only a wake-up signal. Verify a human reviewed this exact
+    // revision, then let GitHub enforce reviewer eligibility and branch rules.
+    const approved = reviews.some(r => r.user?.type === 'User' && r.state === 'APPROVED' && r.commit_id === sha);
+    if (!approved || fresh().mergeable_state === 'blocked') return 'Waiting for required human review of #' + id;
   }
   if (fresh().mergeable_state !== 'clean' || check()) throw Error('Not clean or checks changed; no bypass allowed');
   const result = request(path + '/merge', 'PUT', { sha, merge_method: 'squash' });
