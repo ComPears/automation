@@ -31,7 +31,8 @@ function configFor(repo) {
     ],
   };
 }
-function render(repo) { return marker + YAML.stringify(configFor(repo), { lineWidth: 0 }); }
+// Dependabot's YAML 1.1 parser treats unquoted clock times as base-60 numbers.
+function render(repo) { return marker + YAML.stringify(configFor(repo), { lineWidth: 0, compat: 'yaml-1.1' }); }
 if (require.main === module) {
   const mode = process.argv[2];
   if (!['--check', '--write'].includes(mode)) throw new Error('Use --check or --write');
